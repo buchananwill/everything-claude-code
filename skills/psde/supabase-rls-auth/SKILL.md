@@ -1,20 +1,20 @@
 ---
 name: supabase-rls-auth
-description: Supabase Row Level Security patterns and authentication client usage. RLS policy design, auth.uid() optimization, server/browser client selection.
+description: Supabase Row Level Security patterns and auth verification. RLS policy design, auth.uid() optimization, getUser vs getSession, security defaults.
 axis: domain
 origin: ECC-PSDE
 ---
 
 # Supabase RLS and Authentication
 
-Row Level Security patterns and auth client usage for Supabase projects.
+Row Level Security patterns and auth verification for Supabase projects. Framework-agnostic -- client initialization and token refresh are Environment concerns.
 
 ## When to Activate
 
 - Enabling RLS on tables
 - Writing RLS policies
-- Choosing between server and browser Supabase clients
-- Implementing auth checks in server components or API routes
+- Verifying user identity via Supabase Auth
+- Configuring least-privilege access
 
 ## RLS Policies
 
@@ -56,45 +56,36 @@ CREATE POLICY "Users manage own data"
   WITH CHECK ((SELECT auth.uid()) = user_id);
 ```
 
-## Auth Client Selection
+## Auth Verification
 
-### Server Components / API Routes
+### getUser() vs getSession()
 
 ```typescript
-import { createServerClient } from '@supabase/ssr'
-
-const supabase = await createServerClient()
+// CRITICAL: Use getUser() for auth verification.
 const { data: { user } } = await supabase.auth.getUser()
 
-// CRITICAL: Use getUser(), not getSession() for auth verification.
-// getSession() reads from the JWT without validating it.
 // getUser() makes a round-trip to Supabase Auth to confirm validity.
+// getSession() only reads from the JWT without server-side validation.
+// Never trust getSession() alone for authorization decisions.
 ```
 
-### Client Components
+### Anon Key vs Service Role Key
 
-```typescript
-import { createBrowserClient } from '@supabase/ssr'
+- **Anon key**: safe for client-side use. RLS enforces access control.
+- **Service role key**: bypasses RLS entirely. Server-only, never expose to client.
+- Always use the anon key + user JWT in application code. Reserve the service role key for admin scripts, migrations, and server-side operations that intentionally bypass RLS.
 
-const supabase = createBrowserClient()
+## Security Defaults
+
+```sql
+-- Revoke default public schema access
+REVOKE ALL ON SCHEMA public FROM public;
 ```
 
-### Middleware (Token Refresh)
+- Never bypass RLS in application code
+- Never grant ALL to application-level database users
+- RLS policies should reference indexed columns only
 
-```typescript
-// middleware.ts -- refresh auth tokens on every request
-import { createServerClient } from '@supabase/ssr'
+## What This Skill Does NOT Cover
 
-export async function middleware(request: NextRequest) {
-  const supabase = createServerClient(/* cookie config */)
-  await supabase.auth.getUser() // refreshes token if needed
-  return NextResponse.next()
-}
-```
-
-## Security Rules
-
-- Never bypass RLS -- always use the Supabase client with the user's JWT, not the service role key
-- Service role key (`SUPABASE_SERVICE_ROLE_KEY`) is server-only, never expose to client
-- `NEXT_PUBLIC_SUPABASE_ANON_KEY` is safe for client-side (RLS enforces access)
-- Least privilege: `REVOKE ALL ON SCHEMA public FROM public;`
+Client initialization (`createServerClient`, `createBrowserClient`), token refresh middleware, and cookie configuration are framework-specific (Next.js, Vite, etc.) and belong in an **Environment** skill for your deployment target.
